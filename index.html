@@ -3,6 +3,9 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#09090b" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>KVLTXRE Dashboard</title>
     
     <!-- Libraries -->
@@ -46,8 +49,8 @@
 <script type="importmap">
 {
   "imports": {
-    "react/": "https://esm.sh/react@^19.2.3/",
     "react": "https://esm.sh/react@^19.2.3",
+    "react/": "https://esm.sh/react@^19.2.3/",
     "lucide-react": "https://esm.sh/lucide-react@^0.562.0"
   }
 }
@@ -59,10 +62,13 @@
     <div class="noise-overlay"></div>
     <div class="vignette"></div>
 
+    <!-- UTILS: Hidden File Input for Mobile/Legacy Support -->
+    <input type="file" id="file-import" class="hidden" accept=".json" />
+
     <!-- SCREENS -->
     
     <!-- 1. INTRO / MOUNT SCREEN -->
-    <div id="screen-intro" class="screen-active fixed inset-0 z-50 flex flex-col items-center justify-center p-6">
+    <div id="screen-intro" class="screen-active fixed inset-0 z-50 flex flex-col items-center justify-center p-6 bg-background">
         <div class="glass-panel-heavy p-8 md:p-12 flex flex-col items-center border border-border max-w-sm w-full relative overflow-hidden animate-fade-in rounded-2xl shadow-2xl">
             <div class="w-16 h-1 bg-accent mb-6 rounded-full shadow-[0_0_15px_#ff2a2a]"></div>
             <h1 class="text-4xl font-bold tracking-tight text-white mb-2">KVLTXRE</h1>
@@ -80,8 +86,8 @@
                 </button>
             </div>
             
-            <div class="mt-8 text-[10px] text-gray-700 font-mono text-center">
-                v2.2.0 // OFFLINE // MOBILE-READY
+            <div id="version-display" class="mt-8 text-[10px] text-gray-700 font-mono text-center">
+                v2.3.0 // DETECTING ENV...
             </div>
         </div>
     </div>
@@ -98,7 +104,7 @@
             <div class="flex items-center space-x-6">
                 <div class="flex flex-col items-end">
                     <span class="text-[9px] text-gray-600 uppercase tracking-widest font-bold hidden md:block">Status</span>
-                    <span class="text-[10px] md:text-xs font-mono text-accent">ONLINE</span>
+                    <span id="connection-status" class="text-[10px] md:text-xs font-mono text-accent">ONLINE</span>
                 </div>
             </div>
         </header>

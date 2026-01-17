@@ -7,7 +7,7 @@
 const INITIAL_DATA = {
     meta: {
         app: "KVLTXRE Dashboard",
-        version: "2.2.0",
+        version: "2.3.0",
         created: new Date().toISOString(),
         lastSaved: new Date().toISOString(),
     },
@@ -18,6 +18,11 @@ let appData = null;
 let fileHandle = null;
 let activeTags = new Set();
 let tempTags = []; // For the modal
+
+// --- Browser Feature Detection ---
+// File System Access API is Chrome/Desktop only.
+// Mobile/Safari/Firefox need fallbacks.
+const supportsFileSystem = 'showOpenFilePicker' in window;
 
 // --- DOM Elements ---
 const screens = {
@@ -30,12 +35,26 @@ const screens = {
 document.addEventListener('DOMContentLoaded', () => {
     lucide.createIcons();
     setupEventListeners();
+    updateEnvironmentStatus();
 });
+
+function updateEnvironmentStatus() {
+    const el = document.getElementById('version-display');
+    if (supportsFileSystem) {
+        el.innerText = "v2.3.0 // DIRECT ACCESS // SYSTEM READY";
+    } else {
+        el.innerText = "v2.3.0 // UNIVERSAL MODE // MOBILE READY";
+        el.style.color = "#a1a1aa";
+    }
+}
 
 function setupEventListeners() {
     // Mount / Create
     document.getElementById('btn-mount').addEventListener('click', mountDatabase);
     document.getElementById('btn-create').addEventListener('click', createDatabase);
+
+    // Hidden Input Listener for Mobile Import
+    document.getElementById('file-import').addEventListener('change', handleLegacyImport);
 
     // Modal Controls
     document.getElementById('btn-new-project').addEventListener('click', () => openModal());
@@ -53,58 +72,105 @@ function setupEventListeners() {
     });
 }
 
-// --- File System Access API ---
+// --- Universal Database Logic ---
+
 async function mountDatabase() {
-    try {
-        const [handle] = await window.showOpenFilePicker({
-            types: [{ description: 'KVLTXRE Database', accept: { 'application/json': ['.json'] } }],
-            multiple: false
-        });
-        fileHandle = handle;
-        await loadData();
-        switchScreen('dashboard');
-    } catch (err) {
-        console.error('Mount failed:', err);
+    if (supportsFileSystem) {
+        try {
+            const [handle] = await window.showOpenFilePicker({
+                types: [{ description: 'KVLTXRE Database', accept: { 'application/json': ['.json'] } }],
+                multiple: false
+            });
+            fileHandle = handle;
+            const file = await fileHandle.getFile();
+            const text = await file.text();
+            processLoadedData(text);
+        } catch (err) {
+            console.warn("Mount Cancelled or Failed", err);
+        }
+    } else {
+        // Fallback: Trigger File Input
+        document.getElementById('file-import').click();
     }
 }
 
-async function createDatabase() {
-    try {
-        const handle = await window.showSaveFilePicker({
-            types: [{ description: 'KVLTXRE Database', accept: { 'application/json': ['.json'] } }],
-            suggestedName: 'kvltxre_data.json',
-        });
-        fileHandle = handle;
-        appData = JSON.parse(JSON.stringify(INITIAL_DATA));
-        await saveData();
-        switchScreen('dashboard');
-    } catch (err) {
-        console.error('Create failed:', err);
-    }
+async function handleLegacyImport(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (e) => processLoadedData(e.target.result);
+    reader.readAsText(file);
+    
+    // Reset value so we can load same file again if needed
+    event.target.value = ''; 
 }
 
-async function loadData() {
-    const file = await fileHandle.getFile();
-    const text = await file.text();
+function processLoadedData(jsonString) {
     try {
-        appData = JSON.parse(text);
-        renderDashboard();
+        appData = JSON.parse(jsonString);
+        switchScreen('dashboard');
     } catch (e) {
-        alert("Corrupted Data File");
+        alert("CRITICAL ERROR: DATA CORRUPTION DETECTED");
         appData = INITIAL_DATA;
     }
 }
 
-async function saveData() {
-    if (!fileHandle || !appData) return;
+async function createDatabase() {
+    if (supportsFileSystem) {
+        try {
+            const handle = await window.showSaveFilePicker({
+                types: [{ description: 'KVLTXRE Database', accept: { 'application/json': ['.json'] } }],
+                suggestedName: 'kvltxre_data.json',
+            });
+            fileHandle = handle;
+            appData = JSON.parse(JSON.stringify(INITIAL_DATA));
+            await saveData(true); // Initial save
+            switchScreen('dashboard');
+        } catch (err) {
+            console.warn("Create Cancelled", err);
+        }
+    } else {
+        // Fallback: Just start in memory
+        appData = JSON.parse(JSON.stringify(INITIAL_DATA));
+        fileHandle = null; // No handle in legacy mode
+        switchScreen('dashboard');
+        alert("SYSTEM INITIALIZED IN MOBILE MODE.\nREMEMBER TO SAVE OFTEN (FILE DOWNLOAD).");
+    }
+}
+
+async function saveData(silent = false) {
+    if (!appData) return;
     appData.meta.lastSaved = new Date().toISOString();
+    const jsonString = JSON.stringify(appData, null, 2);
     
-    const writable = await fileHandle.createWritable();
-    await writable.write(JSON.stringify(appData, null, 2));
-    await writable.close();
+    if (supportsFileSystem && fileHandle) {
+        // Direct Write
+        try {
+            const writable = await fileHandle.createWritable();
+            await writable.write(jsonString);
+            await writable.close();
+        } catch (err) {
+            console.error("Save Failed", err);
+            alert("WRITE ERROR: PERMISSION DENIED OR FILE LOCKED");
+        }
+    } else {
+        // Legacy/Mobile Download
+        if (!silent) {
+            const blob = new Blob([jsonString], {type: 'application/json'});
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `kvltxre_db_${new Date().toISOString().slice(0,10)}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+    }
     
     updateFooter();
-    renderMetrics(); // Update saved timestamps etc
+    renderMetrics();
 }
 
 // --- UI Rendering ---
@@ -118,11 +184,42 @@ function switchScreen(screenName) {
     if (screenName === 'dashboard') {
         screens.dashboard.classList.remove('screen-hidden');
         screens.dashboard.classList.add('screen-active');
+        
+        // Update connection status in header
+        const statusEl = document.getElementById('connection-status');
+        if (fileHandle) {
+            statusEl.innerText = "LINKED";
+            statusEl.className = "text-[10px] md:text-xs font-mono text-accent";
+        } else {
+            statusEl.innerText = "LOCAL (UNSAVED)";
+            statusEl.className = "text-[10px] md:text-xs font-mono text-orange-500 animate-pulse";
+            
+            // Auto-trigger save prompt only once for mobile if needed, or add a dedicated save button
+            // Adding a manual save button to the footer for mobile mode visibility
+            addManualSaveButton();
+        }
+
         renderDashboard();
     } else {
         screens.intro.classList.remove('screen-hidden');
         screens.intro.classList.add('screen-active');
     }
+}
+
+function addManualSaveButton() {
+    // Check if button already exists to prevent dupes
+    if (document.getElementById('btn-manual-save')) return;
+
+    const footer = document.querySelector('header div:last-child');
+    const saveBtn = document.createElement('button');
+    saveBtn.id = "btn-manual-save";
+    saveBtn.className = "ml-4 p-2 bg-accent/20 border border-accent/50 rounded-full text-accent hover:bg-accent hover:text-white transition-all";
+    saveBtn.innerHTML = `<i data-lucide="save" class="w-4 h-4"></i>`;
+    saveBtn.title = "Download Database";
+    saveBtn.onclick = () => saveData(false);
+    
+    footer.appendChild(saveBtn);
+    lucide.createIcons();
 }
 
 function renderDashboard() {
@@ -134,7 +231,7 @@ function renderDashboard() {
 }
 
 function updateFooter() {
-    document.getElementById('footer-path').innerText = `SAVED: ${new Date(appData.meta.lastSaved).toLocaleTimeString()}`;
+    document.getElementById('footer-path').innerText = `UPDATED: ${new Date(appData.meta.lastSaved).toLocaleTimeString()}`;
     const size = new Blob([JSON.stringify(appData)]).size;
     document.getElementById('footer-mem').innerText = size > 1024 ? `${(size/1024).toFixed(1)} KB` : `${size} B`;
 }
@@ -442,7 +539,7 @@ function saveProjectFromModal() {
         appData.projects.push(newProject);
     }
 
-    saveData();
+    saveData(true); // Auto save to memory/handle, don't prompt download immediately on edit
     closeModal();
     renderDashboard();
 }
@@ -450,6 +547,6 @@ function saveProjectFromModal() {
 function deleteProject(id) {
     if (!confirm("Confirm Deletion?")) return;
     appData.projects = appData.projects.filter(p => p.id !== id);
-    saveData();
+    saveData(true);
     renderDashboard();
 }
